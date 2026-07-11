@@ -1,0 +1,67 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SAMPLE-PAYROLL.
+       DATA DIVISION.
+       FILE SECTION.
+       FD  PAYROLL-FILE.
+       01  PAYROLL-RECORD.
+           05  EMP-ID              PIC 9(5).
+           05  EMP-NAME            PIC A(20).
+           05  PAY-RATE            PIC 9(5)V99 COMP-3.
+           05  HOURS-WORKED        PIC 9(3).
+           05  GROSS-PAY           PIC 9(6)V99 COMP-3.
+           05  TAX-CODE            PIC X.
+           05  NET-PAY             PIC 9(6)V99 COMP-3.
+           05  LRECL               PIC 9(4).
+       WORKING-STORAGE SECTION.
+       01  WS-TOTAL-HOURS        PIC 9(5)V99.
+       01  WS-TOTAL-GROSS        PIC 9(7)V99 COMP-3.
+       01  WS-ACCOUNTING-FLAG    PIC X VALUE 'N'.
+       01  WS-SQL-QUERY          PIC X(80).
+       01  WS-ROLLBACK-TRIGGER   PIC X VALUE 'N'.
+       01  WS-ERROR-COUNT        PIC 9(3).
+       01  WS-TCO-CODE           PIC X(3).
+       PROCEDURE DIVISION.
+       MAIN-PARA.
+           MOVE 80 TO LRECL
+           MOVE 'SELECT EMP_ID, TAX_CODE FROM PAYROLL WHERE TAX_CODE = "A"' TO WS-SQL-QUERY
+           EXEC SQL
+               DECLARE C_PAYROLL CURSOR FOR
+               SELECT EMP_ID, PAY_RATE, HOURS_WORKED
+               FROM PAYROLL
+               WHERE TAX_CODE = 'A'
+           END-EXEC
+           PERFORM PROCESS-EMPLOYEE-PARAGRAPH UNTIL WS-ERROR-COUNT > 0 OR WS-ROLLBACK-TRIGGER = 'Y'
+           IF WS-ROLLBACK-TRIGGER = 'Y'
+               GO TO ROLLBACK-PARAGRAPH
+           END-IF
+           PERFORM FINALIZE-PARAGRAPH
+           STOP RUN.
+       PROCESS-EMPLOYEE-PARAGRAPH.
+           MOVE 0 TO WS-TOTAL-HOURS
+           MOVE 0 TO WS-TOTAL-GROSS
+           PERFORM CALCULATE-PAY-PARAGRAPH
+           PERFORM UPDATE-ACCOUNTING-PARAGRAPH
+           IF WS-TOTAL-GROSS > 1000000
+               MOVE 'Y' TO WS-ROLLBACK-TRIGGER
+           END-IF
+           EXIT.
+       CALCULATE-PAY-PARAGRAPH.
+           ADD HOURS-WORKED TO WS-TOTAL-HOURS
+           MULTIPLY PAY-RATE BY HOURS-WORKED GIVING GROSS-PAY
+           IF TAX-CODE = 'A'
+               SUBTRACT GROSS-PAY * 0.15 FROM GROSS-PAY
+           END-IF
+           MOVE GROSS-PAY TO NET-PAY
+           EXIT.
+       UPDATE-ACCOUNTING-PARAGRAPH.
+           ADD GROSS-PAY TO WS-TOTAL-GROSS
+           ADD 1 TO WS-ERROR-COUNT
+           CALL 'LOG-ENTRY' USING EMP-ID NET-PAY
+           EXIT.
+       ROLLBACK-PARAGRAPH.
+           MOVE 'ROLLBACK' TO WS-TCO-CODE
+           DISPLAY 'ROLLBACK TRIGGERED - REVIEW DATA PARITY'
+           EXIT.
+       FINALIZE-PARAGRAPH.
+           DISPLAY 'PAYROLL PROCESSING COMPLETE.'
+           EXIT.
